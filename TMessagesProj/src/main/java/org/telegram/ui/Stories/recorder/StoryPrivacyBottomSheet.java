@@ -1207,8 +1207,8 @@ public class StoryPrivacyBottomSheet extends BottomSheet implements Notification
                         items.add(ItemInner.asCheck(getString(R.string.StoryAllowScreenshots), 0, allowScreenshots));
                         pad.subtractHeight += dp(50);
                     }
-                    if (!isLive && !liveSettings) {
-                        items.add(ItemInner.asCheck(getString(containsPrivacy ? R.string.StoryKeep : (isChannel ? R.string.StoryKeepChannel : R.string.StoryKeepGroup)), 1, keepOnMyPage));
+                    if (!liveSettings) {
+                        items.add(ItemInner.asCheck(isLive ? "লাইভ শেষে রেকর্ডিং প্রোফাইলে রাখুন" : getString(containsPrivacy ? R.string.StoryKeep : (isChannel ? R.string.StoryKeepChannel : R.string.StoryKeepGroup)), 1, keepOnMyPage));
                         pad.subtractHeight += dp(50);
                     }
                 }

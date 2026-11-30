@@ -37,12 +37,97 @@ public final class AiClient {
         return ApplicationLoader.applicationContext.getSharedPreferences("bartalap_tools", Context.MODE_PRIVATE);
     }
 
+    // ------------------------------------------------------------ saved APIs (name + key only)
+
+    public static final String KEY_APIS = "ai_apis";
+    public static final String KEY_ACTIVE = "ai_active";
+
+    /** provider id, label, OpenAI-compatible base (null = Anthropic format), default model */
+    public static final String[][] PROVIDERS = {
+            {"auto", "অটো (কী দেখে নিজে বুঝে নেবে)", null, null},
+            {"claude", "Claude (Anthropic)", null, DEFAULT_ANTHROPIC_MODEL},
+            {"openai", "ChatGPT (OpenAI)", "https://api.openai.com/v1", ""},
+            {"gemini", "Gemini / Google AI Studio", DEFAULT_OPENAI_BASE, "gemini-flash-latest"},
+            {"openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openrouter/auto"},
+            {"groq", "Groq", "https://api.groq.com/openai/v1", ""},
+            {"deepseek", "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"},
+            {"grok", "Grok (xAI)", "https://api.x.ai/v1", ""},
+            {"mistral", "Mistral", "https://api.mistral.ai/v1", "mistral-small-latest"},
+    };
+
+    public static String[] provider(String id) {
+        for (String[] p : PROVIDERS) if (p[0].equals(id)) return p;
+        return PROVIDERS[1];
+    }
+
+    /** Guesses the provider from the key (and the name the user typed). */
+    public static String detect(String name, String key) {
+        String n = name == null ? "" : name.toLowerCase(java.util.Locale.ROOT);
+        String k = key == null ? "" : key.trim();
+        if (k.startsWith("sk-ant-")) return "claude";
+        if (k.startsWith("sk-or-")) return "openrouter";
+        if (k.startsWith("AIza")) return "gemini";
+        if (k.startsWith("gsk_")) return "groq";
+        if (k.startsWith("xai-")) return "grok";
+        if (n.contains("deepseek")) return "deepseek";
+        if (n.contains("mistral")) return "mistral";
+        if (n.contains("groq")) return "groq";
+        if (n.contains("grok") || n.contains("xai")) return "grok";
+        if (n.contains("router")) return "openrouter";
+        if (n.contains("gemini") || n.contains("studio") || n.contains("google")) return "gemini";
+        if (n.contains("claude") || n.contains("anthropic")) return "claude";
+        if (k.startsWith("sk-")) return "openai";
+        if (n.contains("gpt") || n.contains("openai")) return "openai";
+        return "claude";
+    }
+
+    public static JSONArray getApis() {
+        SharedPreferences p = prefs();
+        JSONArray arr;
+        try {
+            arr = new JSONArray(p.getString(KEY_APIS, "[]"));
+        } catch (Exception e) {
+            arr = new JSONArray();
+        }
+        if (arr.length() == 0) {
+            // migrate the old single key (the old base URL is dropped on purpose)
+            String old = p.getString(KEY_API_KEY, "").trim();
+            if (!old.isEmpty()) {
+                try {
+                    String prov = detect("", old);
+                    arr.put(new JSONObject().put("name", "আমার API").put("key", old).put("provider", prov).put("model", ""));
+                    saveApis(arr, 0);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return arr;
+    }
+
+    public static void saveApis(JSONArray arr, int active) {
+        prefs().edit().putString(KEY_APIS, arr.toString()).putInt(KEY_ACTIVE, active).apply();
+    }
+
+    public static int getActive() {
+        return prefs().getInt(KEY_ACTIVE, 0);
+    }
+
+    public static JSONObject activeApi() {
+        JSONArray arr = getApis();
+        if (arr.length() == 0) return null;
+        int i = getActive();
+        if (i < 0 || i >= arr.length()) i = 0;
+        return arr.optJSONObject(i);
+    }
+
     public static boolean isConfigured() {
-        return !prefs().getString(KEY_API_KEY, "").trim().isEmpty();
+        JSONObject a = activeApi();
+        return a != null && !a.optString("key").trim().isEmpty();
     }
 
     public static boolean isOpenAiFormat() {
-        return "openai".equals(prefs().getString(KEY_FORMAT, "anthropic"));
+        JSONObject a = activeApi();
+        return a != null && provider(a.optString("provider", "claude"))[2] != null;
     }
 
     /** Sends one prompt and returns the model's text answer. Throws with a readable message on failure. */
@@ -67,18 +152,115 @@ public final class AiClient {
         return android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP);
     }
 
+    /** Picks a chat model from the provider's /models list when we have no default. */
+    private static String pickModel(String provId, String base, String key) {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(base + "/models").openConnection();
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(20000);
+            c.setRequestProperty("Authorization", "Bearer " + key);
+            int code = c.getResponseCode();
+            String resp = read(code >= 400 ? c.getErrorStream() : c.getInputStream());
+            c.disconnect();
+            if (code >= 400) return null;
+            JSONArray data = new JSONObject(resp).optJSONArray("data");
+            if (data == null) return null;
+            java.util.ArrayList<String> ids = new java.util.ArrayList<>();
+            for (int i = 0; i < data.length(); i++) {
+                JSONObject m = data.optJSONObject(i);
+                if (m != null) ids.add(m.optString("id"));
+            }
+            String[][] prefer = {
+                    {"gpt-5-mini", "gpt-5.1-mini", "gpt-4.1-mini", "gpt-4o-mini", "gpt-5", "gpt-4o"},
+                    {"llama-3.3-70b-versatile", "llama-3.1-8b-instant"},
+                    {"grok-4-fast", "grok-3-mini", "grok-3", "grok-4"},
+            };
+            for (String[] list : prefer) {
+                for (String want : list) if (ids.contains(want)) return want;
+            }
+            for (String id : ids) {
+                String l = id.toLowerCase(java.util.Locale.ROOT);
+                if ((l.contains("gpt") || l.contains("llama") || l.contains("grok") || l.contains("chat")) && !l.contains("audio") && !l.contains("realtime") && !l.contains("image") && !l.contains("embed") && !l.contains("tts") && !l.contains("whisper") && !l.contains("transcribe")) {
+                    return id;
+                }
+            }
+            return ids.isEmpty() ? null : ids.get(0);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /** imageBase64Jpeg may be null for text-only questions. */
     public static String ask(String system, String prompt, String imageBase64Jpeg) throws Exception {
-        SharedPreferences p = prefs();
-        String key = p.getString(KEY_API_KEY, "").trim();
-        if (key.isEmpty()) throw new Exception("AI API Key দেওয়া হয়নি");
-        boolean openai = isOpenAiFormat();
-        String base = p.getString(KEY_BASE, "").trim();
-        if (base.isEmpty()) base = openai ? DEFAULT_OPENAI_BASE : DEFAULT_ANTHROPIC_BASE;
-        while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
-        String model = p.getString(KEY_MODEL, "").trim();
-        if (model.isEmpty()) model = openai ? DEFAULT_OPENAI_MODEL : DEFAULT_ANTHROPIC_MODEL;
+        JSONArray apis = getApis();
+        int activeIndex = getActive();
+        if (activeIndex < 0 || activeIndex >= apis.length()) activeIndex = 0;
+        JSONObject api = apis.length() == 0 ? null : apis.optJSONObject(activeIndex);
+        if (api == null || api.optString("key").trim().isEmpty()) throw new Exception("AI API Key দেওয়া হয়নি");
+        String key = api.optString("key").trim();
+        String provId = api.optString("provider", "auto");
+        if ("auto".equals(provId)) provId = detect(api.optString("name"), key);
+        String[] prov = provider(provId);
+        boolean openai = prov[2] != null;
+        String base = openai ? prov[2] : DEFAULT_ANTHROPIC_BASE;
+        String model = api.optString("model", "").trim();
+        if (model.isEmpty()) model = prov[3] == null ? "" : prov[3];
+        if (model.isEmpty() && openai) {
+            String picked = pickModel(provId, base, key);
+            if (picked != null) {
+                model = picked;
+                try {
+                    api.put("model", picked);
+                    saveApis(apis, activeIndex);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        if (model.isEmpty()) model = openai ? "gpt-4o-mini" : DEFAULT_ANTHROPIC_MODEL;
 
+        try {
+            return send(openai, base, key, model, system, prompt, imageBase64Jpeg);
+        } catch (Exception e) {
+            String m = String.valueOf(e.getMessage()).toLowerCase(java.util.Locale.ROOT);
+            boolean modelProblem = (m.contains("error 404") || m.contains("error 400")) && m.contains("model");
+            if (!modelProblem) throw e;
+            String other = openai ? pickModel(provId, base, key) : pickAnthropicModel(key);
+            if (other == null || other.equals(model)) throw e;
+            try {
+                api.put("model", other);
+                saveApis(apis, activeIndex);
+            } catch (Exception ignored) {
+            }
+            return send(openai, base, key, other, system, prompt, imageBase64Jpeg);
+        }
+    }
+
+    private static String pickAnthropicModel(String key) {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(DEFAULT_ANTHROPIC_BASE + "/v1/models").openConnection();
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(20000);
+            c.setRequestProperty("x-api-key", key);
+            c.setRequestProperty("anthropic-version", "2023-06-01");
+            int code = c.getResponseCode();
+            String resp = read(code >= 400 ? c.getErrorStream() : c.getInputStream());
+            c.disconnect();
+            if (code >= 400) return null;
+            JSONArray data = new JSONObject(resp).optJSONArray("data");
+            if (data == null || data.length() == 0) return null;
+            for (String want : new String[]{"haiku", "sonnet"}) {
+                for (int i = 0; i < data.length(); i++) {
+                    String id = data.optJSONObject(i).optString("id");
+                    if (id.contains(want)) return id;
+                }
+            }
+            return data.optJSONObject(0).optString("id");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String send(boolean openai, String base, String key, String model, String system, String prompt, String imageBase64Jpeg) throws Exception {
         String url;
         JSONObject body = new JSONObject();
         if (openai) {

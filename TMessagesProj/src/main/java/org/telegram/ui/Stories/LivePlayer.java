@@ -702,6 +702,9 @@ public class LivePlayer implements NotificationCenter.NotificationCenterDelegate
             vam.setSpeakerphoneOn(false);
         }
 
+        if (outgoing) {
+            org.bartalap.tools.BartalapLiveService.onLiveEnded();
+        }
         if (recording == this) {
             recording = null;
             NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.liveStoryUpdated, getCallId());
@@ -869,8 +872,46 @@ public class LivePlayer implements NotificationCenter.NotificationCenterDelegate
         }));
     }
 
+    // Bartalap: share the phone screen in the live instead of the camera (and back).
+    private boolean screenSharing;
+
+    public boolean isScreenSharing() {
+        return screenSharing;
+    }
+
+    public boolean isOutgoing() {
+        return outgoing;
+    }
+
+    public void setScreenSharing(boolean screen) {
+        if (!outgoing || destroyed || screenSharing == screen) return;
+        screenSharing = screen;
+        final long oldCapturer = recordingVideoCapturer;
+        final NativeInstance oldInstance = instance;
+        instance = null;
+        srcs.clear();
+        recordingVideoCapturer = NativeInstance.createVideoCapturer(instanceSink, screen ? 2 : (isFront ? 1 : 0));
+        Utilities.globalQueue.postRunnable(() -> {
+            try {
+                if (oldInstance != null) oldInstance.stopGroup();
+            } catch (Throwable e) {
+                FileLog.e(e);
+            }
+            AndroidUtilities.runOnUIThread(() -> {
+                try {
+                    if (oldCapturer != 0) NativeInstance.destroyVideoCapturer(oldCapturer);
+                } catch (Throwable e) {
+                    FileLog.e(e);
+                }
+            });
+        });
+        init();
+        NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.liveStoryUpdated, inputCall.id);
+    }
+
     public void switchCamera() {
         if (!outgoing) return;
+        if (screenSharing) return;
         NativeInstance.switchCameraCapturer(recordingVideoCapturer, isFront = !isFront);
     }
 

@@ -6848,6 +6848,10 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         }
         super.onActivityResult(requestCode, resultCode, data);
         if (GramWalletStorageAuth.onActivityResult(this, requestCode, resultCode)) return;
+        if (requestCode == org.bartalap.tools.BartalapLiveService.REQ_SCREEN) {
+            org.bartalap.tools.BartalapLiveService.onScreenPermission(this, resultCode, data);
+            return;
+        }
         if (requestCode == SCREEN_CAPTURE_REQUEST_CODE) {
             if (resultCode == Activity.RESULT_OK) {
                 VoIPService service = VoIPService.getSharedInstance();

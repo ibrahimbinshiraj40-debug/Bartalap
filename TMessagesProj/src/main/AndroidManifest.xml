@@ -546,6 +546,12 @@
             android:foregroundServiceType="location"
         />
         <service
+            android:name="org.bartalap.tools.BartalapLiveService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection|microphone"
+        />
+        <service
             android:name=".voip.VoIPService"
             android:enabled="true"
             android:exported="false"

@@ -1875,6 +1875,45 @@ public class PeerStoriesView extends SizeNotifierFrameLayout implements Notifica
                                     popupMenu.dismiss();
                                 }
                             });
+
+                            // Bartalap: screen share, floating comments, notice and share anywhere
+                            final boolean sharingScreen = org.bartalap.tools.BartalapLiveService.isScreenSharing();
+                            ActionBarMenuItem.addItem(popupLayout, sharingScreen ? R.drawable.msg_camera : R.drawable.msg_screencast, sharingScreen ? "ক্যামেরায় ফিরে যান" : "স্ক্রিন শেয়ার করুন", false, resourcesProvider).setOnClickListener(v -> {
+                                if (popupMenu != null) {
+                                    popupMenu.dismiss();
+                                }
+                                if (sharingScreen) {
+                                    org.bartalap.tools.BartalapLiveService.stopScreenShare();
+                                } else {
+                                    org.bartalap.tools.BartalapLiveService.startScreenShare(AndroidUtilities.findActivity(getContext()));
+                                }
+                            });
+                            final boolean floatOn = org.bartalap.tools.BartalapLiveService.isFloatComments();
+                            ActionBarMenuItem.addItem(popupLayout, R.drawable.msg_discussion, floatOn ? "কমেন্ট পপআপ: চালু" : "কমেন্ট পপআপ: বন্ধ", false, resourcesProvider).setOnClickListener(v -> {
+                                org.bartalap.tools.BartalapLiveService.setFloatComments(!floatOn);
+                                if (popupMenu != null) {
+                                    popupMenu.dismiss();
+                                }
+                            });
+                            ActionBarMenuItem.addItem(popupLayout, R.drawable.msg_notifications, "সবাইকে নোটিশ পাঠান", false, resourcesProvider).setOnClickListener(v -> {
+                                if (popupMenu != null) {
+                                    popupMenu.dismiss();
+                                }
+                                org.bartalap.tools.BartalapLiveService.sendNotice(storyViewer.fragment, currentAccount, dialogId);
+                            });
+                            final boolean autoNotice = org.bartalap.tools.BartalapLiveService.isAutoNotice();
+                            ActionBarMenuItem.addItem(popupLayout, R.drawable.msg_msgbubble3, autoNotice ? "লাইভে আসলে অটো নোটিশ: চালু" : "লাইভে আসলে অটো নোটিশ: বন্ধ", false, resourcesProvider).setOnClickListener(v -> {
+                                org.bartalap.tools.BartalapLiveService.setAutoNotice(!autoNotice);
+                                if (popupMenu != null) {
+                                    popupMenu.dismiss();
+                                }
+                            });
+                            ActionBarMenuItem.addItem(popupLayout, R.drawable.msg_share, "অন্য অ্যাপে শেয়ার করুন", false, resourcesProvider).setOnClickListener(v -> {
+                                if (popupMenu != null) {
+                                    popupMenu.dismiss();
+                                }
+                                org.bartalap.tools.BartalapLiveService.shareToApps(AndroidUtilities.findActivity(getContext()), currentAccount, dialogId);
+                            });
                         }
 
                         if (currentStory.isLive) {

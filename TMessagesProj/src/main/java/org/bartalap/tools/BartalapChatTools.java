@@ -514,55 +514,120 @@ public final class BartalapChatTools {
         runAi(chat, "🌐 বাংলা অনুবাদ", "Translate each message into simple, natural Bengali. Keep the bullet order. Output only translations.", sb.toString(), false);
     }
 
+    /** AI settings: a list of saved APIs (name + key only, no base URL). Tap one to use it. */
     public static void aiSettings(Activity a, Runnable after) {
         if (a == null) return;
-        SharedPreferences p = AiClient.prefs();
+        org.json.JSONArray apis = AiClient.getApis();
+        int active = AiClient.getActive();
+        int n = apis.length();
+        CharSequence[] items = new CharSequence[n + 1];
+        for (int i = 0; i < n; i++) {
+            org.json.JSONObject o = apis.optJSONObject(i);
+            String prov = o.optString("provider", "auto");
+            if ("auto".equals(prov)) prov = AiClient.detect(o.optString("name"), o.optString("key"));
+            items[i] = (i == active ? "\u25CF  " : "\u25CB  ") + o.optString("name") + "  ·  " + AiClient.provider(prov)[1] + (i == active ? "  (চালু)" : "");
+        }
+        items[n] = "+  নতুন API যোগ করুন";
+        AlertDialog.Builder b = new AlertDialog.Builder(a);
+        b.setTitle(BartalapIcons.clean("⚙️ AI সেটিংস"));
+        b.setItems(items, (d, which) -> {
+            if (which == n) {
+                addApi(a, -1, after);
+                return;
+            }
+            CharSequence[] opts = {"এটা চালু করুন", "এডিট করুন", "মুছে ফেলুন"};
+            AlertDialog.Builder ob = new AlertDialog.Builder(a);
+            ob.setTitle(apis.optJSONObject(which).optString("name"));
+            ob.setItems(opts, (d2, w2) -> {
+                if (w2 == 0) {
+                    AiClient.saveApis(apis, which);
+                    toast(apis.optJSONObject(which).optString("name") + " চালু হয়েছে");
+                    if (after != null) after.run();
+                } else if (w2 == 1) {
+                    addApi(a, which, after);
+                } else {
+                    org.json.JSONArray rest = new org.json.JSONArray();
+                    for (int k = 0; k < apis.length(); k++) if (k != which) rest.put(apis.opt(k));
+                    int act = AiClient.getActive();
+                    if (act == which) act = 0;
+                    else if (act > which) act--;
+                    AiClient.saveApis(rest, act);
+                    toast("মুছে ফেলা হয়েছে");
+                    aiSettings(a, after);
+                }
+            });
+            ob.setNegativeButton("বাতিল", null);
+            ob.show();
+        });
+        b.setNegativeButton("বন্ধ", null);
+        b.show();
+    }
+
+    private static void addApi(Activity a, int index, Runnable after) {
+        org.json.JSONArray apis = AiClient.getApis();
+        org.json.JSONObject cur = index >= 0 ? apis.optJSONObject(index) : null;
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(8), dp(20), dp(8));
-        TextView fmt = new TextView(a);
-        final boolean[] openai = {AiClient.isOpenAiFormat()};
-        fmt.setTextSize(15);
-        fmt.setPadding(0, dp(6), 0, dp(10));
-        fmt.setText(openai[0] ? "ধরন: OpenAI / Gemini (চাপ দিয়ে বদলান)" : "ধরন: Claude (Anthropic) (চাপ দিয়ে বদলান)");
-        EditText base = new EditText(a);
-        base.setHint("Base URL (খালি রাখলে ডিফল্ট)");
-        base.setSingleLine(true);
-        base.setText(p.getString(AiClient.KEY_BASE, ""));
+        EditText name = new EditText(a);
+        name.setHint("নাম (যেমন: Claude, ChatGPT, AI Studio)");
+        name.setSingleLine(true);
         EditText key = new EditText(a);
         key.setHint("API Key");
         key.setSingleLine(true);
-        key.setText(p.getString(AiClient.KEY_API_KEY, ""));
-        EditText model = new EditText(a);
-        model.setSingleLine(true);
-        model.setText(p.getString(AiClient.KEY_MODEL, ""));
-        model.setHint("মডেল (খালি = " + (openai[0] ? AiClient.DEFAULT_OPENAI_MODEL : AiClient.DEFAULT_ANTHROPIC_MODEL) + ")");
-        fmt.setOnClickListener(v -> {
-            openai[0] = !openai[0];
-            fmt.setText(openai[0] ? "ধরন: OpenAI / Gemini (চাপ দিয়ে বদলান)" : "ধরন: Claude (Anthropic) (চাপ দিয়ে বদলান)");
-            model.setHint("মডেল (খালি = " + (openai[0] ? AiClient.DEFAULT_OPENAI_MODEL : AiClient.DEFAULT_ANTHROPIC_MODEL) + ")");
+        final String[] prov = {cur != null ? cur.optString("provider", "auto") : "auto"};
+        TextView provView = new TextView(a);
+        provView.setTextSize(15);
+        provView.setPadding(0, dp(12), 0, dp(6));
+        provView.setText("কোন AI: " + AiClient.provider(prov[0])[1] + "  (চাপ দিয়ে বদলান)");
+        provView.setOnClickListener(v -> {
+            CharSequence[] labels = new CharSequence[AiClient.PROVIDERS.length];
+            for (int i = 0; i < labels.length; i++) labels[i] = AiClient.PROVIDERS[i][1];
+            new AlertDialog.Builder(a).setTitle("কোন AI-এর API?").setItems(labels, (d, w) -> {
+                prov[0] = AiClient.PROVIDERS[w][0];
+                provView.setText("কোন AI: " + AiClient.PROVIDERS[w][1] + "  (চাপ দিয়ে বদলান)");
+            }).show();
         });
+        if (cur != null) {
+            name.setText(cur.optString("name"));
+            key.setText(cur.optString("key"));
+        }
         TextView help = new TextView(a);
         help.setTextSize(12.5f);
         help.setPadding(0, dp(10), 0, 0);
-        help.setText("Claude: console.anthropic.com থেকে API Key\nGemini: aistudio.google.com থেকে API Key (ধরন: OpenAI/Gemini)\nনিজের কেনা API হলে তার Base URL দিন।");
-        box.addView(fmt);
-        box.addView(base);
+        help.setText("শুধু নাম আর API Key দিন, বাকিটা অ্যাপ নিজেই ঠিক করে নেবে।\nClaude: console.anthropic.com\nChatGPT: platform.openai.com\nGemini/AI Studio: aistudio.google.com");
+        box.addView(name);
         box.addView(key);
-        box.addView(model);
+        box.addView(provView);
         box.addView(help);
         AlertDialog.Builder b = new AlertDialog.Builder(a);
-        b.setTitle(BartalapIcons.clean("⚙️ AI সেটিংস"));
+        b.setTitle(index >= 0 ? "API এডিট" : "নতুন API যোগ");
         b.setView(box);
         b.setNegativeButton("বাতিল", null);
         b.setPositiveButton("সেভ", (d, w) -> {
-            p.edit().putString(AiClient.KEY_FORMAT, openai[0] ? "openai" : "anthropic")
-                    .putString(AiClient.KEY_BASE, base.getText().toString().trim())
-                    .putString(AiClient.KEY_API_KEY, key.getText().toString().trim())
-                    .putString(AiClient.KEY_MODEL, model.getText().toString().trim())
-                    .apply();
-            toast("AI সেটিংস সেভ হয়েছে ");
-            if (after != null && AiClient.isConfigured()) after.run();
+            String k = key.getText().toString().trim();
+            String nm = name.getText().toString().trim();
+            if (k.isEmpty()) {
+                toast("API Key দিন");
+                return;
+            }
+            if (nm.isEmpty()) nm = AiClient.provider(AiClient.detect("", k))[1];
+            try {
+                org.json.JSONObject o = new org.json.JSONObject().put("name", nm).put("key", k).put("provider", prov[0]).put("model", "");
+                int act;
+                if (index >= 0) {
+                    apis.put(index, o);
+                    act = index;
+                } else {
+                    apis.put(o);
+                    act = apis.length() - 1;
+                }
+                AiClient.saveApis(apis, act);
+                toast(nm + " সেভ হয়েছে এবং চালু করা হয়েছে");
+                if (after != null) after.run();
+            } catch (Exception e) {
+                toast("সেভ করা যায়নি");
+            }
         });
         b.show();
     }

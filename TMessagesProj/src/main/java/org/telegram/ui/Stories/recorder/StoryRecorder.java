@@ -3344,6 +3344,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                     final boolean isFrontface = cameraView == null || cameraView.isFrontface();
                     final TL_stories.TL_startLive req2 = new TL_stories.TL_startLive();
                     req2.noforwards = !allowScreenshots;
+                    req2.pinned = keepInProfile; // Bartalap: keep the live recording on the profile
                     req2.peer = sendAs == null ? new TLRPC.TL_inputPeerSelf() : sendAs;
                     final long dialogId = sendAs == null || sendAs instanceof TLRPC.TL_inputPeerSelf ? UserConfig.getInstance(currentAccount).getClientUserId() : DialogObject.getPeerDialogId(sendAs);
                     req2.privacy_rules.addAll(privacy.rules);
@@ -3408,6 +3409,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                                     lastFragment.getOrCreateStoryViewer().open(getContext(), finalStoryItem, null);
 
                                     NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.liveStoryUpdated, finalCall.id);
+                                    org.bartalap.tools.BartalapLiveService.onLiveStarted(currentAccount, dialogId);
                                 }, 100);
                             }
                         } else if (err2 != null) {
